@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>相対速度シミュレーション (視認性UP・メニュー切替)</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: sans-serif;
+            background-color: #222;
+            color: white;
+        }
+
+        /* コントロールパネル */
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.9);
+            /* 背景を少し濃く */
+            padding: 15px 15px 10px;
+            border-radius: 8px;
+            border: 1px solid #555;
+            max-width: 320px;
+            z-index: 100;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+            max-height: 95vh;
+            overflow-y: auto;
+            transition: transform 0.3s ease-in-out;
+        }
+
+        /* パネルを閉じるボタン */
+        #close-btn {
+            position: absolute;
+            top: 5px;
+            right: 10px;
+            cursor: pointer;
+            font-size: 20px;
+            color: #aaa;
+            background: none;
+            border: none;
+            padding: 0;
+        }
+
+        #close-btn:hover {
+            color: white;
+        }
+
+        /* メニュー再表示ボタン */
+        #open-btn {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 90;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            border: 1px solid #555;
+            border-radius: 4px;
+            padding: 8px 12px;
+            cursor: pointer;
+            display: none;
+            /* 初期状態は非表示 */
+            font-size: 14px;
+        }
+
+        #open-btn:hover {
+            background: rgba(50, 50, 50, 0.9);
+        }
+
+        h2 {
+            margin: 0 0 10px 0;
+            font-size: 16px;
+            border-bottom: 1px solid #555;
+            padding-bottom: 5px;
+            padding-right: 20px;
+        }
+
+        h3 {
+            margin: 12px 0 5px 0;
+            font-size: 13px;
+            color: #ccc;
+            border-left: 3px solid #666;
+            padding-left: 5px;
+        }
+
+        .param-group {
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+        }
+
+        .param-group input[type="number"] {
+            width: 55px;
+            background: #333;
+            border: 1px solid #666;
+            color: white;
+            padding: 3px;
+            text-align: right;
+            font-weight: bold;
+        }
+
+        .radio-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 5px;
+            background: #333;
+            padding: 6px;
+            border-radius: 4px;
+        }
+
+        .radio-group label {
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+        }
+
+        .radio-group input {
+            margin-right: 5px;
+        }
+
+        .btn-group {
+            margin-top: 15px;
+            display: flex;
+            gap: 5px;
+        }
+
+        button.action-btn {
+            flex: 1;
+            padding: 8px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            font-weight: bold;
+            color: white;
+            font-size: 12px;
+        }
+
+        #btn-start {
+            background-color: #28a745;
+        }
+
+        #btn-stop {
+            background-color: #dc3545;
+        }
+
+        #btn-reset {
+            background-color: #6c757d;
+        }
+
+        button.action-btn:hover {
+            opacity: 0.9;
+        }
+
+        #legend {
+            margin-top: 10px;
+            font-size: 11px;
+            border-top: 1px solid #555;
+            padding-top: 5px;
+            line-height: 1.6;
+        }
+
+        .dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+
+        #status {
+            margin-top: 8px;
+            font-size: 13px;
+            color: #eee;
+            font-family: monospace;
+            text-align: right;
+            font-weight: bold;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+
+<body>
+
+    <button id="open-btn">☰ メニュー</button>
+
+    <div id="controls">
+        <button id="close-btn">×</button>
+        <h2>相対速度シミュレーター v5</h2>
+
+        <h3>👁️ カメラ視点モード</h3>
+        <div class="radio-group">
+            <label><input type="radio" name="view-mode" value="follow" checked>追従 (観測者に乗る)</label>
+            <label><input type="radio" name="view-mode" value="static">固定 (地上から見る)</label>
+        </div>
+        <div style="font-size:10px; color:#bbb; margin-bottom:5px;">※ドラッグで視点変更可</div>
+
+        <h3>🔵 観測者 (あなた)</h3>
+        <div class="param-group"><label>初速度 Vx</label><input type="number" id="obs-vx" value="10"></div>
+        <div class="param-group"><label>初速度 Vy</label><input type="number" id="obs-vy" value="0"></div>
+        <div class="param-group"><label>初期位置 X</label><input type="number" id="obs-x" value="0"></div>
+        <div class="param-group"><label>初期位置 Y</label><input type="number" id="obs-y" value="0"></div>
+
+        <h3>🔴 ターゲット物体</h3>
+        <div class="param-group"><label>速度 Vx</label><input type="number" id="tgt-vx" value="12"></div>
+        <div class="param-group"><label>速度 Vy</label><input type="number" id="tgt-vy" value="0"></div>
+        <div class="param-group"><label>初期位置 X</label><input type="number" id="tgt-x" value="20"></div>
+        <div class="param-group"><label>初期位置 Y</label><input type="number" id="tgt-y" value="20"></div>
+
+        <div class="btn-group">
+            <button id="btn-start" class="action-btn">開始</button>
+            <button id="btn-stop" class="action-btn">停止</button>
+            <button id="btn-reset" class="action-btn">リセット</button>
+        </div>
+
+        <div id="status">Time: 0.00 s</div>
+
+        <div id="legend">
+            <div><span class="dot" style="background:#3399ff; border-radius:0;"></span>■ 観測者 (Observer)</div>
+            <div><span class="dot" style="background:red; border-radius:50%;"></span>● ターゲット (Target)</div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. UI制御 (メニュー開閉) ---
+        const controlsPanel = document.getElementById('controls');
+        const openBtn = document.getElementById('open-btn');
+        const closeBtn = document.getElementById('close-btn');
+
+        closeBtn.addEventListener('click', () => {
+            controlsPanel.style.display = 'none';
+            openBtn.style.display = 'block';
+        });
+
+        openBtn.addEventListener('click', () => {
+            controlsPanel.style.display = 'block';
+            openBtn.style.display = 'none';
+        });
+
+        // --- 2. Three.js 初期設定 ---
+        const scene = new THREE.Scene();
+        // 背景色を少し明るめのダークグレーに変更し、コントラストを上げる
+        const bgColor = 0x333344;
+        scene.background = new THREE.Color(bgColor);
+        scene.fog = new THREE.Fog(bgColor, 100, 700);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
+        camera.up.set(0, 0, 1); // Z軸アップ
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.1;
+
+        // --- 3. オブジェクト生成 (視認性向上) ---
+
+        // グリッドの色を明るく調整
+        const gridColorCenter = 0xffffff; // 中心線は真っ白
+        const gridColorLines = 0xaaaaaa;  // 他の線は明るいグレー
+        const gridHelper = new THREE.GridHelper(5000, 250, gridColorCenter, gridColorLines);
+        gridHelper.rotation.x = Math.PI / 2;
+        // 線が重なってちらつくのを防ぐため少しだけZ位置を下げる
+        gridHelper.position.z = -0.05;
+        scene.add(gridHelper);
+
+        // ターゲット (赤球) - 少し大きくして目立たせる
+        const tgtMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(2.5, 32, 32),
+            new THREE.MeshPhongMaterial({ color: 0xff2222, specular: 0x888888, shininess: 50 })
+        );
+        scene.add(tgtMesh);
+
+        // 観測者 (青箱) - 少し大きく
+        const obsMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(3.5, 3.5, 3.5),
+            new THREE.MeshPhongMaterial({ color: 0x2288ff, specular: 0x888888, shininess: 50 })
+        );
+        scene.add(obsMesh);
+
+        // ライティング強化
+        scene.add(new THREE.AmbientLight(0x808080));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        dirLight.position.set(50, -50, 100);
+        scene.add(dirLight);
+        // 補助光を追加して立体感を出す
+        const pointLight = new THREE.PointLight(0xaaaaff, 0.5);
+        pointLight.position.set(-50, 50, 50);
+        scene.add(pointLight);
+
+
+        // --- 4. 状態管理変数 ---
+        let isRunning = false;
+        let time = 0;
+        let lastTime = 0;
+        let viewMode = 'follow';
+
+        const state = {
+            obs: { x: 0, y: 0, vx: 0, vy: 0 },
+            tgt: { x: 0, y: 0, vx: 0, vy: 0 }
+        };
+
+        const ui = {
+            status: document.getElementById('status'),
+            radios: document.querySelectorAll('input[name="view-mode"]')
+        };
+
+        // --- 5. ロジック ---
+
+        function getParams() {
+            state.obs.vx = parseFloat(document.getElementById('obs-vx').value);
+            state.obs.vy = parseFloat(document.getElementById('obs-vy').value);
+            state.obs.x = parseFloat(document.getElementById('obs-x').value);
+            state.obs.y = parseFloat(document.getElementById('obs-y').value);
+            state.tgt.vx = parseFloat(document.getElementById('tgt-vx').value);
+            state.tgt.vy = parseFloat(document.getElementById('tgt-vy').value);
+            state.tgt.x = parseFloat(document.getElementById('tgt-x').value);
+            state.tgt.y = parseFloat(document.getElementById('tgt-y').value);
+        }
+
+        function updatePositions() {
+            obsMesh.position.set(state.obs.x, state.obs.y, 1.75);
+            tgtMesh.position.set(state.tgt.x, state.tgt.y, 2.5);
+        }
+
+        function resetSimulation() {
+            isRunning = false;
+            time = 0;
+            ui.status.innerText = "Time: 0.00 s";
+            getParams();
+            updatePositions();
+
+            if (viewMode === 'follow') {
+                controls.target.set(state.obs.x, state.obs.y, 1.5);
+                camera.position.set(state.obs.x - 30, state.obs.y, 15);
+            } else {
+                controls.target.set(0, 0, 0);
+                camera.position.set(0, -80, 60);
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        ui.radios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                viewMode = e.target.value;
+                if (viewMode === 'follow') {
+                    const currentOffset = { x: -30, y: 0, z: 15 };
+                    controls.target.set(state.obs.x, state.obs.y, 1.5);
+                    camera.position.set(state.obs.x + currentOffset.x, state.obs.y + currentOffset.y, currentOffset.z);
+                } else {
+                    controls.target.set(0, 0, 0);
+                    camera.position.set(0, -80, 60);
+                }
+                controls.update();
+            });
+        });
+
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+
+            if (isRunning) {
+                if (lastTime === 0) lastTime = timestamp;
+                const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+                lastTime = timestamp;
+
+                time += dt;
+                ui.status.innerText = `Time: ${time.toFixed(2)} s`;
+
+                const moveObsX = state.obs.vx * dt;
+                const moveObsY = state.obs.vy * dt;
+                const moveTgtX = state.tgt.vx * dt;
+                const moveTgtY = state.tgt.vy * dt;
+
+                state.obs.x += moveObsX;
+                state.obs.y += moveObsY;
+                state.tgt.x += moveTgtX;
+                state.tgt.y += moveTgtY;
+
+                updatePositions();
+
+                if (viewMode === 'follow') {
+                    camera.position.x += moveObsX;
+                    camera.position.y += moveObsY;
+                    controls.target.set(state.obs.x, state.obs.y, 1.5);
+                }
+            } else {
+                lastTime = 0;
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('btn-start').addEventListener('click', () => {
+            if (!isRunning) {
+                getParams(); // スタート時にパラメータを再取得
+                isRunning = true;
+            }
+        });
+        document.getElementById('btn-stop').addEventListener('click', () => { isRunning = false; });
+        document.getElementById('btn-reset').addEventListener('click', resetSimulation);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        resetSimulation();
+        animate();
+
+    </script>
+</body>
+
+</html>
